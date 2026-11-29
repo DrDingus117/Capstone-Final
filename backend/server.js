@@ -5,10 +5,22 @@ const express = require('express');
 const cors = require('cors');
 const config = require('./config');
 const store = require('./store');
+const activity = require('./activity');
+const searchIndex = require('./search-index');
 
 const app = express();
 app.use(cors());
 app.use(express.json());
+
+// Record successful changes for the "Recent activity" feed (linked-list queue in activity.js).
+// originalUrl keeps the /api prefix, which describe() in activity.js relies on.
+app.use('/api', (req, res, next) => {
+  res.on('finish', () => {
+    if (['POST', 'PUT', 'DELETE'].includes(req.method) && res.statusCode < 400)
+      activity.record(req.method, req.originalUrl);
+  });
+  next();
+});
 
 const { ApiError } = store;
 
@@ -19,11 +31,24 @@ function idParam(req, name = 'id') {
 }
 
 // ---------- Topics (Glossary) ----------
+// Every write resets the search index (hash table) so the next search sees the change.
 app.get('/api/topics', (req, res) => res.json(store.listTopics(req.query)));
 app.get('/api/topics/:id', (req, res) => res.json(store.getTopic(idParam(req))));
-app.post('/api/topics', (req, res) => res.status(201).json(store.createTopic(req.body)));
-app.put('/api/topics/:id', (req, res) => res.json(store.updateTopic(idParam(req), req.body)));
-app.delete('/api/topics/:id', (req, res) => { store.deleteTopic(idParam(req)); res.status(204).end(); });
+app.post('/api/topics', (req, res) => {
+  const topic = store.createTopic(req.body);
+  searchIndex.invalidate();
+  res.status(201).json(topic);
+});
+app.put('/api/topics/:id', (req, res) => {
+  const topic = store.updateTopic(idParam(req), req.body);
+  searchIndex.invalidate();
+  res.json(topic);
+});
+app.delete('/api/topics/:id', (req, res) => {
+  store.deleteTopic(idParam(req));
+  searchIndex.invalidate();
+  res.status(204).end();
+});
 
 // ---------- Comments ----------
 app.get('/api/topics/:id/comments', (req, res) => res.json(store.listComments(idParam(req))));
@@ -52,6 +77,10 @@ app.get('/api/analytics/summary', (req, res) => res.json(store.analyticsSummary(
 app.get('/api/analytics/topics-by-category', (req, res) => res.json(store.topicsByCategory()));
 app.get('/api/analytics/centers-by-city', (req, res) => res.json(store.centersByCity()));
 app.get('/api/analytics/services', (req, res) => res.json(store.servicesCount()));
+
+// ---------- Search (hash table index) and recent activity (linked-list queue) ----------
+app.get('/api/search', (req, res) => res.json(searchIndex.search(req.query.q || '')));
+app.get('/api/activity', (req, res) => res.json(activity.recent()));
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 
