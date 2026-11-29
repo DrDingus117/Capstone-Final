@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { ReactNode, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -420,6 +420,38 @@ function TopicDropdownCard({
   );
 }
 
+// Asks the API's search (hash table index) which topics contain the words, then hands the
+// matching ids to its children. It is given a new `key` for every search, so each search
+// is a fresh request.
+function SearchResults({
+  query,
+  theme,
+  children,
+}: {
+  query: string;
+  theme: Theme;
+  children: (ids: Set<number>) => ReactNode;
+}) {
+  const { data, loading, error } = useApi<Topic[]>(`/api/search?q=${encodeURIComponent(query)}`);
+
+  if (loading && !data) return <ActivityIndicator color={theme.link} />;
+  if (error) {
+    return <Text style={[styles.formError, { color: theme.danger }]}>Search failed. ({error})</Text>;
+  }
+
+  const ids = new Set((data ?? []).map((t) => t.id));
+  return (
+    <>
+      <Text style={[styles.searchSummary, { color: theme.subText }]}>
+        {ids.size === 0
+          ? `No topics contain "${query}".`
+          : `${ids.size} topic${ids.size === 1 ? '' : 's'} contain${ids.size === 1 ? 's' : ''} "${query}".`}
+      </Text>
+      {children(ids)}
+    </>
+  );
+}
+
 export default function Glossary() {
   const isDark = (useColorScheme() ?? 'light') === 'dark';
 
@@ -442,6 +474,12 @@ export default function Glossary() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  // Search: `query` is what is typed, `submitted` is what was searched for ('' = show all).
+  // `version` goes up after every topic change so an open search is run again.
+  const [query, setQuery] = useState('');
+  const [submitted, setSubmitted] = useState('');
+  const [version, setVersion] = useState(0);
+
   async function save(id: number | 'new', values: TopicValues) {
     if (id === 'new') {
       await apiRequest('POST', '/api/topics', values);
@@ -449,6 +487,7 @@ export default function Glossary() {
       await apiRequest('PUT', `/api/topics/${id}`, values);
     }
     setEditing(null);
+    setVersion((v) => v + 1);
     reload();
   }
 
@@ -457,11 +496,46 @@ export default function Glossary() {
     try {
       await apiRequest('DELETE', `/api/topics/${id}`);
       setConfirmDeleteId(null);
+      setVersion((v) => v + 1);
       reload();
     } catch (e) {
       setActionError(e instanceof Error ? e.message : 'Could not delete that topic');
     }
   }
+
+  function runSearch() {
+    setSubmitted(query.trim());
+  }
+
+  function clearSearch() {
+    setQuery('');
+    setSubmitted('');
+  }
+
+  const renderTopic = (topic: Topic) =>
+    editing === topic.id ? (
+      <TopicForm
+        key={topic.id}
+        initial={topic}
+        theme={theme}
+        onSave={(values) => save(topic.id, values)}
+        onCancel={() => setEditing(null)}
+      />
+    ) : (
+      <TopicDropdownCard
+        key={topic.id}
+        topic={topic}
+        theme={theme}
+        confirming={confirmDeleteId === topic.id}
+        onEdit={() => {
+          setEditing(topic.id);
+          setConfirmDeleteId(null);
+        }}
+        onAskDelete={() => setConfirmDeleteId(topic.id)}
+        onCancelDelete={() => setConfirmDeleteId(null)}
+        onConfirmDelete={() => remove(topic.id)}
+      />
+    );
 
   return (
     <ScrollView
@@ -490,6 +564,42 @@ export default function Glossary() {
           <Text style={[styles.formError, { color: theme.danger }]}>{actionError}</Text>
         )}
 
+        {topics && (
+          <View style={styles.searchBox}>
+            <View style={styles.searchRow}>
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                onSubmitEditing={runSearch}
+                returnKeyType="search"
+                placeholder="Search topics, like noise or routine"
+                placeholderTextColor={theme.subText}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={[
+                  styles.formInput,
+                  styles.searchInput,
+                  { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text },
+                ]}
+              />
+              <Pressable
+                onPress={runSearch}
+                style={[styles.formButton, { backgroundColor: theme.link }]}
+              >
+                <Text style={styles.formButtonText}>Search</Text>
+              </Pressable>
+              {submitted !== '' && (
+                <Pressable onPress={clearSearch}>
+                  <Text style={[styles.actionLink, { color: theme.subText }]}>Clear</Text>
+                </Pressable>
+              )}
+            </View>
+            <Text style={[styles.searchHint, { color: theme.subText }]}>
+              Matches whole words. If you type several words, a topic must contain all of them.
+            </Text>
+          </View>
+        )}
+
         {topics && editing === 'new' && (
           <TopicForm theme={theme} onSave={(values) => save('new', values)} onCancel={() => setEditing(null)} />
         )}
@@ -505,31 +615,14 @@ export default function Glossary() {
           </Pressable>
         )}
 
-        {topics?.map((topic) =>
-          editing === topic.id ? (
-            <TopicForm
-              key={topic.id}
-              initial={topic}
-              theme={theme}
-              onSave={(values) => save(topic.id, values)}
-              onCancel={() => setEditing(null)}
-            />
+        {topics &&
+          (submitted === '' ? (
+            topics.map(renderTopic)
           ) : (
-            <TopicDropdownCard
-              key={topic.id}
-              topic={topic}
-              theme={theme}
-              confirming={confirmDeleteId === topic.id}
-              onEdit={() => {
-                setEditing(topic.id);
-                setConfirmDeleteId(null);
-              }}
-              onAskDelete={() => setConfirmDeleteId(topic.id)}
-              onCancelDelete={() => setConfirmDeleteId(null)}
-              onConfirmDelete={() => remove(topic.id)}
-            />
-          ),
-        )}
+            <SearchResults key={`${submitted}-${version}`} query={submitted} theme={theme}>
+              {(ids) => topics.filter((t) => ids.has(t.id)).map(renderTopic)}
+            </SearchResults>
+          ))}
       </View>
     </ScrollView>
   );
@@ -568,6 +661,27 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     textAlign: 'center',
     marginBottom: 20,
+  },
+  // ----- search -----
+  searchBox: {
+    width: '100%',
+    gap: 6,
+  },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  searchInput: {
+    flex: 1,
+  },
+  searchHint: {
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  searchSummary: {
+    fontSize: 14,
+    fontWeight: '600',
   },
   section: {
     width: '100%',

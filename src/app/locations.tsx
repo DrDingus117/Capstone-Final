@@ -12,9 +12,13 @@ import {
 } from 'react-native';
 
 import CentersMap from '../components/centers-map';
+import FadeIn from '../components/fade-in';
 import { Center } from '../components/map-html';
+import OfflineBanner from '../components/offline-banner';
+import WeatherCard from '../components/weather-card';
 import { apiRequest, useApi } from '../hooks/use-api';
 import { useColorScheme } from '../hooks/use-color-scheme';
+import { distanceMiles, useLocation } from '../hooks/use-location';
 
 type Theme = {
   bg: string;
@@ -193,6 +197,7 @@ function CenterForm({
 function CenterCard({
   center,
   theme,
+  distance,
   confirming,
   onEdit,
   onAskDelete,
@@ -201,6 +206,7 @@ function CenterCard({
 }: {
   center: Center;
   theme: Theme;
+  distance: number | null;
   confirming: boolean;
   onEdit: () => void;
   onAskDelete: () => void;
@@ -213,6 +219,11 @@ function CenterCard({
       <Text style={[styles.cardLine, { color: theme.subText }]}>
         {center.address}, {center.city}, {center.state} {center.zip}
       </Text>
+      {distance !== null && (
+        <Text style={[styles.distance, { color: theme.link }]}>
+          {distance.toFixed(1)} miles from you
+        </Text>
+      )}
       {center.services && center.services.length > 0 && (
         <Text style={[styles.cardLine, { color: theme.subText }]}>
           Services: {center.services.join(', ')}
@@ -223,6 +234,15 @@ function CenterCard({
       ) : null}
 
       <View style={styles.actionRow}>
+        <Pressable
+          onPress={() =>
+            Linking.openURL(
+              `https://www.google.com/maps/dir/?api=1&destination=${center.lat},${center.lng}`,
+            )
+          }
+        >
+          <Text style={[styles.actionLink, { color: theme.link }]}>Directions →</Text>
+        </Pressable>
         {center.phone ? (
           <Pressable onPress={() => Linking.openURL(`tel:${center.phone}`)}>
             <Text style={[styles.actionLink, { color: theme.link }]}>Call {center.phone}</Text>
@@ -274,11 +294,20 @@ export default function LocationsScreen() {
   };
 
   const { data: centers, loading, error, reload } = useApi<Center[]>('/api/centers');
+  const { coords, status: locStatus, error: locError, locate } = useLocation();
 
   // 'new' = add form open, a number = that center is being edited
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  // Each center with its distance from the person (null until they tap "Near me").
+  // Once we know where they are, the nearest center comes first.
+  const withDistance = (centers ?? []).map((c) => ({
+    center: c,
+    distance: coords ? distanceMiles(coords, { lat: c.lat, lng: c.lng }) : null,
+  }));
+  if (coords) withDistance.sort((a, b) => (a.distance as number) - (b.distance as number));
 
   async function save(id: number | 'new', values: CenterValues) {
     if (id === 'new') {
@@ -307,10 +336,49 @@ export default function LocationsScreen() {
       contentContainerStyle={styles.scrollContainer}
     >
       <View style={styles.mainWrapper}>
+        <OfflineBanner color={theme.danger} />
+
         <Text style={[styles.pageTitle, { color: theme.text }]}>Autism Centers Near You</Text>
         <Text style={[styles.pageSubtitle, { color: theme.subText }]}>
           Tap a pin to see a center's address, phone number, and services.
         </Text>
+
+        <WeatherCard coords={coords} theme={theme} />
+
+        <View style={styles.nearRow}>
+          <Pressable
+            onPress={locate}
+            disabled={locStatus === 'asking'}
+            style={[
+              styles.primaryButton,
+              { backgroundColor: theme.link, opacity: locStatus === 'asking' ? 0.6 : 1 },
+            ]}
+          >
+            <Text style={styles.primaryButtonText}>
+              {locStatus === 'asking'
+                ? 'Finding you...'
+                : locStatus === 'ready'
+                  ? 'Update my location'
+                  : 'Near me'}
+            </Text>
+          </Pressable>
+          {locStatus === 'ready' && (
+            <Text style={[styles.nearNote, { color: theme.subText }]}>
+              Showing distances, nearest first.
+            </Text>
+          )}
+        </View>
+        {locStatus === 'denied' && (
+          <Text style={[styles.errorText, { color: theme.danger }]}>
+            Location permission was turned off. Allow it in your browser or phone settings to see
+            distances.
+          </Text>
+        )}
+        {locStatus === 'error' && (
+          <Text style={[styles.errorText, { color: theme.danger }]}>
+            Couldn't find your location. ({locError})
+          </Text>
+        )}
 
         {loading && !centers && <ActivityIndicator color={theme.link} />}
 
@@ -351,7 +419,7 @@ export default function LocationsScreen() {
               </Pressable>
             )}
 
-            {centers.map((c) =>
+            {withDistance.map(({ center: c, distance }, i) =>
               editing === c.id ? (
                 <CenterForm
                   key={c.id}
@@ -361,19 +429,21 @@ export default function LocationsScreen() {
                   onCancel={() => setEditing(null)}
                 />
               ) : (
-                <CenterCard
-                  key={c.id}
-                  center={c}
-                  theme={theme}
-                  confirming={confirmDeleteId === c.id}
-                  onEdit={() => {
-                    setEditing(c.id);
-                    setConfirmDeleteId(null);
-                  }}
-                  onAskDelete={() => setConfirmDeleteId(c.id)}
-                  onCancelDelete={() => setConfirmDeleteId(null)}
-                  onConfirmDelete={() => remove(c.id)}
-                />
+                <FadeIn key={c.id} delay={Math.min(i, 6) * 80} style={styles.fullWidth}>
+                  <CenterCard
+                    center={c}
+                    theme={theme}
+                    distance={distance}
+                    confirming={confirmDeleteId === c.id}
+                    onEdit={() => {
+                      setEditing(c.id);
+                      setConfirmDeleteId(null);
+                    }}
+                    onAskDelete={() => setConfirmDeleteId(c.id)}
+                    onCancelDelete={() => setConfirmDeleteId(null)}
+                    onConfirmDelete={() => remove(c.id)}
+                  />
+                </FadeIn>
               ),
             )}
           </>
@@ -391,6 +461,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   mainWrapper: { width: '100%', maxWidth: 720, gap: 16 },
+  fullWidth: { width: '100%' },
   pageTitle: { fontSize: 28, fontWeight: 'bold', textAlign: 'center' },
   pageSubtitle: { fontSize: 15, textAlign: 'center', lineHeight: 22, marginBottom: 8 },
   statusBox: { width: '100%', padding: 16, borderRadius: 10, alignItems: 'center', gap: 10 },
@@ -399,6 +470,10 @@ const styles = StyleSheet.create({
   card: { width: '100%', padding: 16, borderRadius: 10, borderWidth: 1, gap: 6 },
   cardTitle: { fontSize: 17, fontWeight: '700' },
   cardLine: { fontSize: 14, lineHeight: 21 },
+  distance: { fontSize: 14, fontWeight: '700' },
+  // ----- Near me -----
+  nearRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12 },
+  nearNote: { fontSize: 14 },
   // ----- CRUD -----
   formTitle: { fontSize: 18, fontWeight: '700', marginBottom: 8 },
   label: { fontSize: 13, fontWeight: '600', marginTop: 8, marginBottom: 4 },

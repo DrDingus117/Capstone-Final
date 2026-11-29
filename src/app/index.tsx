@@ -1,4 +1,5 @@
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useRef } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -16,10 +17,34 @@ interface Topic {
   sources: string[];
 }
 
+// One entry in the "Recent activity" feed (kept in a linked-list queue on the API)
+interface ActivityItem {
+  text: string;
+  at: string;
+}
+
+function timeLabel(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? ''
+    : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
 export default function HomeScreen() {
   // The API address comes from constants/api.ts, so it works on web and phone.
   const { data: topics, loading, error, reload } = useApi<Topic[]>('/api/topics');
+  const { data: activity, reload: reloadActivity } = useApi<ActivityItem[]>('/api/activity');
   const router = useRouter();
+
+  // Refresh the activity list every time the Home tab is shown, so changes made on other
+  // tabs appear. A ref keeps the callback stable.
+  const reloadActivityRef = useRef(reloadActivity);
+  reloadActivityRef.current = reloadActivity;
+  useFocusEffect(
+    useCallback(() => {
+      reloadActivityRef.current();
+    }, []),
+  );
 
   // Home shows 3 topics ("What is autism?" first if it exists); the Glossary has them all.
   const all = topics ?? [];
@@ -86,6 +111,24 @@ export default function HomeScreen() {
                 </Pressable>
               </ThemedView>
             )}
+
+            <ThemedView type="backgroundElement" style={styles.card}>
+              <ThemedText type="small" style={styles.categoryBadge}>
+                RECENT ACTIVITY
+              </ThemedText>
+              {activity && activity.length > 0 ? (
+                activity.map((a, i) => (
+                  <ThemedText key={`${a.at}-${i}`} type="default" style={styles.summary}>
+                    {a.text}
+                    {timeLabel(a.at) ? ` at ${timeLabel(a.at)}` : ''}
+                  </ThemedText>
+                ))
+              ) : (
+                <ThemedText type="default" style={styles.summary}>
+                  No changes yet. Add, edit, or delete something and it will show up here.
+                </ThemedText>
+              )}
+            </ThemedView>
           </View>
         </ScrollView>
       </SafeAreaView>
