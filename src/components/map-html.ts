@@ -16,9 +16,10 @@ export type Center = {
   notes?: string;
 };
 
-export function buildMapHtml(centers: Center[]): string {
+export function buildMapHtml(centers: Center[], user?: { lat: number; lng: number } | null): string {
   // "<" is escaped so the data can never close the <script> tag early.
   const data = JSON.stringify(centers).replace(/</g, '\\u003c');
+  const userData = JSON.stringify(user ?? null);
 
   return `<!DOCTYPE html>
 <html>
@@ -37,6 +38,7 @@ export function buildMapHtml(centers: Center[]): string {
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <script>
   var centers = ${data};
+  var user = ${userData};
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -62,6 +64,12 @@ export function buildMapHtml(centers: Center[]): string {
     L.marker([c.lat, c.lng]).addTo(map).bindPopup(html);
     points.push([c.lat, c.lng]);
   });
+
+  if (user) {
+    L.circleMarker([user.lat, user.lng], { radius: 8, color: '#ffffff', weight: 2, fillColor: '#e53935', fillOpacity: 1 })
+      .addTo(map).bindPopup('You are here');
+    points.push([user.lat, user.lng]);
+  }
 
   if (points.length > 1) {
     map.fitBounds(points, { padding: [30, 30] });

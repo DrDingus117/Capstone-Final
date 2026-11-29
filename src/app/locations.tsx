@@ -19,6 +19,10 @@ import WeatherCard from '../components/weather-card';
 import { apiRequest, useApi } from '../hooks/use-api';
 import { useColorScheme } from '../hooks/use-color-scheme';
 import { distanceMiles, useLocation } from '../hooks/use-location';
+import { remindersSupported, scheduleReminder } from '../lib/reminders';
+
+// How long until the "Remind me" notification appears. Set to 10 to test it quickly.
+const REMIND_SECONDS = 60 * 60;
 
 type Theme = {
   bg: string;
@@ -213,6 +217,26 @@ function CenterCard({
   onCancelDelete: () => void;
   onConfirmDelete: () => void;
 }) {
+  const [reminderNote, setReminderNote] = useState<string | null>(null);
+
+  // Schedules a local notification (a scheduled task the phone runs even if the app is closed)
+  async function remind() {
+    try {
+      await scheduleReminder(
+        `Visit ${center.name}`,
+        `${center.address}, ${center.city}. Open the app for directions.`,
+        REMIND_SECONDS,
+      );
+      setReminderNote(
+        REMIND_SECONDS >= 3600
+          ? 'Reminder set for 1 hour from now.'
+          : `Reminder set for ${REMIND_SECONDS} seconds from now.`,
+      );
+    } catch (e) {
+      setReminderNote(e instanceof Error ? e.message : 'Could not set the reminder.');
+    }
+  }
+
   return (
     <View style={[styles.card, { backgroundColor: theme.cardBg, borderColor: theme.border }]}>
       <Text style={[styles.cardTitle, { color: theme.text }]}>{center.name}</Text>
@@ -253,7 +277,15 @@ function CenterCard({
             <Text style={[styles.actionLink, { color: theme.link }]}>Website →</Text>
           </Pressable>
         ) : null}
+        {remindersSupported && (
+          <Pressable onPress={remind}>
+            <Text style={[styles.actionLink, { color: theme.link }]}>Remind me</Text>
+          </Pressable>
+        )}
       </View>
+      {reminderNote && (
+        <Text style={[styles.cardLine, { color: theme.subText }]}>{reminderNote}</Text>
+      )}
 
       {confirming ? (
         <View style={styles.actionRow}>
@@ -397,7 +429,7 @@ export default function LocationsScreen() {
           <Text style={[styles.errorText, { color: theme.danger }]}>{actionError}</Text>
         )}
 
-        {centers && centers.length > 0 && <CentersMap centers={centers} />}
+        {centers && centers.length > 0 && <CentersMap centers={centers} user={coords} />}
 
         {centers && (
           <>
