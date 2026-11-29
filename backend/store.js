@@ -37,6 +37,17 @@ const isText = (v) => typeof v === 'string' && v.trim() !== '';
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
 const list = (v) => (Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean) : []);
 
+// Only web links are accepted, so a stored link can never run code when someone opens it.
+function checkUrl(value, required) {
+  const v = text(value);
+  if (!v) {
+    if (required) throw new ApiError(400, '"url" is required');
+    return '';
+  }
+  if (!/^https?:\/\//i.test(v)) throw new ApiError(400, 'Links must start with http:// or https://');
+  return v;
+}
+
 function need(data, fields) {
   for (const f of fields) {
     if (!isText(data?.[f])) throw new ApiError(400, `"${f}" is required`);
@@ -178,7 +189,7 @@ function getResource(id) {
 // Insert: O(log n).
 function createResource(data) {
   need(data, ['name', 'description', 'url']);
-  const info = db.prepare('INSERT INTO resources (name, description, url) VALUES (?, ?, ?)').run(text(data.name), text(data.description), text(data.url));
+  const info = db.prepare('INSERT INTO resources (name, description, url) VALUES (?, ?, ?)').run(text(data.name), text(data.description), checkUrl(data.url, true));
   return getResource(Number(info.lastInsertRowid));
 }
 
@@ -186,7 +197,7 @@ function createResource(data) {
 function updateResource(id, data) {
   getResource(id);
   need(data, ['name', 'description', 'url']);
-  db.prepare('UPDATE resources SET name = ?, description = ?, url = ? WHERE id = ?').run(text(data.name), text(data.description), text(data.url), id);
+  db.prepare('UPDATE resources SET name = ?, description = ?, url = ? WHERE id = ?').run(text(data.name), text(data.description), checkUrl(data.url, true), id);
   return getResource(id);
 }
 
@@ -231,7 +242,7 @@ function centerFields(data) {
   return {
     name: text(data.name), address: text(data.address), city: text(data.city), state: text(data.state),
     zip: text(data.zip), lat: needNumber(data, 'lat', -90, 90), lng: needNumber(data, 'lng', -180, 180),
-    phone: text(data.phone), website: text(data.website), notes: text(data.notes),
+    phone: text(data.phone), website: checkUrl(data.website, false), notes: text(data.notes),
   };
 }
 
