@@ -4,8 +4,8 @@ import { useColorScheme } from 'react-native';
 import { Colors } from '@/constants/theme';
 
 // Phone tab bars are built for about 5 tabs, so this has 5:
-// Home, Glossary, Resources, Locations, Analytics.
-// To show About instead of Analytics, swap the last trigger's name to "about".
+// Home, Glossary, Resources, Locations, Dashboard.
+// To show About instead of Dashboard, swap the last trigger's name to "about".
 export default function AppTabs() {
   const scheme = useColorScheme();
   const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
@@ -47,8 +47,8 @@ export default function AppTabs() {
         />
       </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="analytics">
-        <NativeTabs.Trigger.Label>Analytics</NativeTabs.Trigger.Label>
+      <NativeTabs.Trigger name="dashboard">
+        <NativeTabs.Trigger.Label>Dashboard</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon
           src={require('@/assets/images/tabIcons/info.png')}
           renderingMode="template"
