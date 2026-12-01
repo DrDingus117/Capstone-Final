@@ -111,7 +111,7 @@ export default function AnalyticsScreen() {
       contentContainerStyle={styles.scrollContainer}
     >
       <View style={styles.mainWrapper}>
-        <Text style={[styles.pageTitle, { color: theme.text }]}>App Data & Analytics</Text>
+        <Text style={[styles.pageTitle, { color: theme.text }]}>Dashboard</Text>
         <Text style={[styles.pageSubtitle, { color: theme.subText }]}>
           Live numbers calculated by the API from the app's own data.
         </Text>
