@@ -10,7 +10,7 @@ const TABS = [
   { label: 'Glossary', href: '/glossary' },
   { label: 'Resources', href: '/resources' },
   { label: 'Locations', href: '/locations' },
-  { label: 'Dashboard', href: '/dashboard' },
+  { label: 'Dashboard', href: '/analytics' },
   { label: 'About', href: '/about' },
 ] as const;
 

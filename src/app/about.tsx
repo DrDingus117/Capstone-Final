@@ -38,7 +38,7 @@ export default function MultiSectionTemplate() {
         <View style={[styles.section, { backgroundColor: theme.cardBg }]}>
           <Text style={[styles.heading, { color: theme.text }]}>Resources</Text>
           <Text style={[styles.body, { color: theme.subText }]}>
-            {'All icons from https://www.flaticon.com\nOpen Book free icon (Glossary)\nInfo free icon (About)\nCompass free icon (Resources)\nLinks are in the Resources screen'}
+            {'All icons from https://www.flaticon.com\nOpen Book free icon (Glossary)\nInfo free icon (About)\nCompass free icon (Resources)\nMap free icon (Locations)\nChart free icon (Dashboard)'}
           </Text>
         </View>
       </View>
